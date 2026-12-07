@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/errors/failure.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_endpoints.dart';
+import '../../../../core/network/api_response_handler.dart';
 
 class MuseumModel {
   final int id;
@@ -35,26 +36,37 @@ class MuseumModel {
     this.mapLng,
   });
 
-  String get formattedPrice => price > 0 ? '${price.toStringAsFixed(0)} ﷼' : 'دخول مجاني';
+  String get formattedPrice =>
+      price > 0 ? '${price.toStringAsFixed(0)} ﷼' : 'دخول مجاني';
+  double get ratingAverage => rating;
+  bool get isFree => price <= 0;
 
   factory MuseumModel.fromJson(Map<String, dynamic> json) {
     double parsedRating = 4.9;
     int parsedReviews = 24;
 
     if (json['review_score'] is Map) {
-      parsedRating = double.tryParse(json['review_score']['score_total']?.toString() ?? '4.9') ?? 4.9;
-      parsedReviews = int.tryParse(json['review_score']['total_review']?.toString() ?? '24') ?? 24;
+      parsedRating = double.tryParse(
+              json['review_score']['score_total']?.toString() ?? '4.9') ??
+          4.9;
+      parsedReviews = int.tryParse(
+              json['review_score']['total_review']?.toString() ?? '24') ??
+          24;
     } else if (json['review_score'] != null) {
-      parsedRating = double.tryParse(json['review_score']?.toString() ?? '4.9') ?? 4.9;
+      parsedRating =
+          double.tryParse(json['review_score']?.toString() ?? '4.9') ?? 4.9;
     }
 
     String? img = json['image_url']?.toString() ?? json['image']?.toString();
     if (img == null || img.isEmpty || img.contains('127.0.0.1')) {
-      img = 'https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?w=800&q=80';
+      img =
+          'https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?w=800&q=80';
     }
 
     return MuseumModel(
-      id: json['id'] is int ? json['id'] : int.tryParse(json['id']?.toString() ?? '0') ?? 0,
+      id: json['id'] is int
+          ? json['id']
+          : int.tryParse(json['id']?.toString() ?? '0') ?? 0,
       title: json['title']?.toString() ?? '',
       content: json['content']?.toString() ?? json['desc']?.toString(),
       imageUrl: img,
@@ -63,16 +75,23 @@ class MuseumModel {
       workingHours: json['working_hours']?.toString() ?? '٩ص — ٩م',
       rating: parsedRating,
       reviewsCount: parsedReviews,
-      locationName: json['location'] is Map ? json['location']['name']?.toString() : (json['location']?.toString() ?? 'الرياض'),
+      locationName: json['location'] is Map
+          ? json['location']['name']?.toString()
+          : (json['location']?.toString() ?? 'الرياض'),
       address: json['address']?.toString(),
-      mapLat: double.tryParse(json['map_lat']?.toString() ?? json['map_latitude']?.toString() ?? '24.7136'),
-      mapLng: double.tryParse(json['map_lng']?.toString() ?? json['map_longitude']?.toString() ?? '46.6753'),
+      mapLat: double.tryParse(json['map_lat']?.toString() ??
+          json['map_latitude']?.toString() ??
+          '24.7136'),
+      mapLng: double.tryParse(json['map_lng']?.toString() ??
+          json['map_longitude']?.toString() ??
+          '46.6753'),
     );
   }
 }
 
 abstract class MuseumRepository {
-  Future<List<MuseumModel>> searchMuseums({String? search, int? locationId, int page = 1});
+  Future<List<MuseumModel>> searchMuseums(
+      {String? search, int? locationId, int page = 1});
   Future<MuseumModel> getMuseumDetail(dynamic id);
 }
 
@@ -82,7 +101,8 @@ class MuseumRepositoryImpl implements MuseumRepository {
   MuseumRepositoryImpl(this._dio);
 
   @override
-  Future<List<MuseumModel>> searchMuseums({String? search, int? locationId, int page = 1}) async {
+  Future<List<MuseumModel>> searchMuseums(
+      {String? search, int? locationId, int page = 1}) async {
     try {
       final response = await _dio.get(
         ApiEndpoints.museumSearch,
@@ -93,9 +113,12 @@ class MuseumRepositoryImpl implements MuseumRepository {
           'limit': 10,
         },
       );
-      final data = response.data;
-      final list = data is Map && data['data'] is List ? data['data'] as List : (data is List ? data : []);
-      return list.map((e) => MuseumModel.fromJson(e as Map<String, dynamic>)).toList();
+
+      final list = ApiResponseHandler.extractList(response.data);
+
+      return list
+          .map((e) => MuseumModel.fromJson(e as Map<String, dynamic>))
+          .toList();
     } on DioException catch (e) {
       throw ServerFailure.fromDioException(e);
     }
@@ -105,7 +128,8 @@ class MuseumRepositoryImpl implements MuseumRepository {
   Future<MuseumModel> getMuseumDetail(dynamic id) async {
     try {
       final response = await _dio.get(ApiEndpoints.museumDetail(id));
-      final data = response.data is Map && response.data['data'] != null ? response.data['data'] : response.data;
+      final data = ApiResponseHandler.getDataOrThrow(
+          response.data, 'لم يتم العثور على بيانات المتحف');
       return MuseumModel.fromJson(data as Map<String, dynamic>);
     } on DioException catch (e) {
       throw ServerFailure.fromDioException(e);
@@ -121,8 +145,7 @@ final museumsListProvider = FutureProvider<List<MuseumModel>>((ref) async {
   return ref.watch(museumRepositoryProvider).searchMuseums();
 });
 
-final museumDetailProvider = FutureProvider.family<MuseumModel, dynamic>((ref, id) async {
+final museumDetailProvider =
+    FutureProvider.family<MuseumModel, dynamic>((ref, id) async {
   return ref.watch(museumRepositoryProvider).getMuseumDetail(id);
 });
-
-

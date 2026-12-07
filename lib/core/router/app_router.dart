@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import '../../features/splash/splash_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/auth/register_screen.dart';
+import '../../features/auth/forgot_password_screen.dart';
+import '../../features/auth/reset_password_screen.dart';
 import '../../features/home/home_screen.dart';
 import '../../features/discovery/discovery_screen.dart';
 import '../../features/booking/my_reservations_screen.dart';
@@ -20,6 +22,7 @@ import '../../features/shop/store_screen.dart';
 import '../../features/shop/product_details_screen.dart';
 import '../../features/shop/cart_screen.dart';
 import '../../features/experiences/experience_details_screen.dart';
+import '../../features/orders/presentation/order_detail_screen.dart';
 import '../../features/locations/presentation/locations_list_screen.dart';
 import '../../features/locations/presentation/destination_detail_screen.dart';
 import '../../features/tours/presentation/tourist_trails_screen.dart';
@@ -31,10 +34,68 @@ import '../../features/cars/presentation/car_list_screen.dart';
 import '../../features/cars/presentation/car_detail_screen.dart';
 import '../../features/events/presentation/event_list_screen.dart';
 import '../../features/events/presentation/event_detail_screen.dart';
+import '../../features/admin/presentation/admin_dashboard_screen.dart';
+import '../constants/app_colors.dart';
 import '../localization/locale_provider.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:upgrader/upgrader.dart';
 
-final _rootNavigatorKey = GlobalKey<NavigatorState>();
+final appUpgrader = Upgrader(
+  durationUntilAlertAgain: const Duration(days: 1),
+);
+
+final rootNavigatorKey = GlobalKey<NavigatorState>();
+final _rootNavigatorKey = rootNavigatorKey;
 final _shellNavigatorKey = GlobalKey<NavigatorState>();
+
+DateTime? _lastSessionExpiredRedirect;
+
+void navigateToLoginOnSessionExpired({BuildContext? context, String? message}) {
+  final now = DateTime.now();
+  if (_lastSessionExpiredRedirect != null &&
+      now.difference(_lastSessionExpiredRedirect!).inSeconds < 3) {
+    return;
+  }
+  _lastSessionExpiredRedirect = now;
+
+  final msg = message ?? 'انتهت صلاحية الجلسة، يرجى تسجيل الدخول مجدداً';
+
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    final ctx = context ?? rootNavigatorKey.currentContext;
+    if (ctx == null) return;
+
+    try {
+      final scaffoldMessenger = ScaffoldMessenger.maybeOf(ctx);
+      if (scaffoldMessenger != null) {
+        scaffoldMessenger.hideCurrentSnackBar();
+        scaffoldMessenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              msg,
+              style: GoogleFonts.cairo(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            backgroundColor: AppColors.primaryMauve,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+    } catch (_) {}
+
+    try {
+      ctx.go('/login');
+    } catch (_) {
+      rootNavigatorKey.currentState
+          ?.pushNamedAndRemoveUntil('/login', (route) => false);
+    }
+  });
+}
 
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
@@ -47,11 +108,41 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/login',
-        builder: (context, state) => const LoginScreen(),
+        builder: (context, state) {
+          final extra = state.extra is Map<String, dynamic>
+              ? (state.extra as Map<String, dynamic>)
+              : (state.extra is Map
+                  ? (state.extra as Map).cast<String, dynamic>()
+                  : null);
+          final email =
+              extra?['email']?.toString() ?? state.uri.queryParameters['email'];
+          final password = extra?['password']?.toString() ??
+              state.uri.queryParameters['password'];
+          final autoLogin = extra?['autoLogin'] == true ||
+              state.uri.queryParameters['autoLogin'] == 'true';
+          return LoginScreen(
+            initialEmail: email,
+            initialPassword: password,
+            autoLogin: autoLogin,
+          );
+        },
       ),
       GoRoute(
         path: '/register',
         builder: (context, state) => const RegisterScreen(),
+      ),
+      GoRoute(
+        path: '/forgot-password',
+        builder: (context, state) => const ForgotPasswordScreen(),
+      ),
+      GoRoute(
+        path: '/reset-password',
+        builder: (context, state) {
+          final email = state.extra is String
+              ? state.extra as String
+              : (state.uri.queryParameters['email'] ?? '');
+          return ResetPasswordScreen(email: email);
+        },
       ),
       ShellRoute(
         navigatorKey: _shellNavigatorKey,
@@ -59,23 +150,28 @@ final routerProvider = Provider<GoRouter>((ref) {
         routes: [
           GoRoute(
             path: '/home',
-            pageBuilder: (context, state) => const NoTransitionPage(child: HomeScreen()),
+            pageBuilder: (context, state) =>
+                const NoTransitionPage(child: HomeScreen()),
           ),
           GoRoute(
             path: '/discover',
-            pageBuilder: (context, state) => const NoTransitionPage(child: DiscoveryScreen()),
+            pageBuilder: (context, state) =>
+                const NoTransitionPage(child: DiscoveryScreen()),
           ),
           GoRoute(
             path: '/reservations',
-            pageBuilder: (context, state) => const NoTransitionPage(child: MyReservationsScreen()),
+            pageBuilder: (context, state) =>
+                const NoTransitionPage(child: MyReservationsScreen()),
           ),
           GoRoute(
             path: '/favorites',
-            pageBuilder: (context, state) => const NoTransitionPage(child: FavoritesScreen()),
+            pageBuilder: (context, state) =>
+                const NoTransitionPage(child: FavoritesScreen()),
           ),
           GoRoute(
             path: '/profile',
-            pageBuilder: (context, state) => const NoTransitionPage(child: ProfileScreen()),
+            pageBuilder: (context, state) =>
+                const NoTransitionPage(child: ProfileScreen()),
           ),
         ],
       ),
@@ -132,8 +228,17 @@ final routerProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) {
           final id = state.pathParameters['id'] ?? '17';
-          final draft = state.extra is BookingDraft ? state.extra as BookingDraft : null;
+          final draft =
+              state.extra is BookingDraft ? state.extra as BookingDraft : null;
           return CheckoutScreen(experienceId: id, draft: draft);
+        },
+      ),
+      GoRoute(
+        path: '/order-detail/:code',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) {
+          final code = state.pathParameters['code'] ?? '';
+          return OrderDetailScreen(orderCode: code);
         },
       ),
       GoRoute(
@@ -381,10 +486,147 @@ final routerProvider = Provider<GoRouter>((ref) {
           return EventDetailScreen(eventId: id);
         },
       ),
+      GoRoute(
+        path: '/admin',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const AdminDashboardScreen(),
+      ),
     ],
+    errorBuilder: (context, state) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      final textPrimary =
+          isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
+      final textSub =
+          isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
+
+      return Scaffold(
+        backgroundColor:
+            isDark ? AppColors.darkBackground : AppColors.lightBackground,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          leading: IconButton(
+            icon: Icon(Icons.arrow_back_ios_new_rounded,
+                color: textPrimary, size: 20),
+            onPressed: () {
+              if (Navigator.of(context).canPop()) {
+                Navigator.of(context).pop();
+              } else {
+                context.go('/home');
+              }
+            },
+          ),
+          title: Text(
+            'الصفحة غير موجودة',
+            style: GoogleFonts.cairo(
+              fontWeight: FontWeight.bold,
+              color: textPrimary,
+              fontSize: 17,
+            ),
+          ),
+          centerTitle: true,
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 80,
+                  height: 80,
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryMauve.withValues(alpha: 0.12),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.explore_off_rounded,
+                    size: 42,
+                    color: AppColors.primaryMauve,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  'عذراً، الصفحة غير متوفرة',
+                  style: GoogleFonts.cairo(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'لم نتمكن من العثور على المسار المطلوب:\n${state.uri.path}',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.cairo(
+                    fontSize: 13,
+                    color: textSub,
+                  ),
+                ),
+                const SizedBox(height: 28),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (Navigator.of(context).canPop() || context.canPop()) ...[
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          if (Navigator.of(context).canPop()) {
+                            Navigator.of(context).pop();
+                          } else {
+                            context.pop();
+                          }
+                        },
+                        icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                        label: Text(
+                          'رجوع',
+                          style: GoogleFonts.cairo(fontWeight: FontWeight.bold),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: textPrimary,
+                          side: BorderSide(
+                              color: AppColors.primaryMauve
+                                  .withValues(alpha: 0.5)),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 20, vertical: 12),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14)),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                    ElevatedButton.icon(
+                      onPressed: () => context.go('/home'),
+                      icon: const Icon(Icons.home_rounded, size: 18),
+                      label: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'الرئيسية',
+                          style: GoogleFonts.cairo(
+                            fontWeight: FontWeight.bold,
+                            height: 1.25,
+                          ),
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primaryMauve,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 8),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                        elevation: 0,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
   );
 });
-
 
 class ScaffoldWithNavBar extends ConsumerWidget {
   final Widget child;
@@ -426,6 +668,7 @@ class ScaffoldWithNavBar extends ConsumerWidget {
     final currentIndex = _calculateSelectedIndex(context);
     final currentLocale = ref.watch(localeProvider);
     final isAr = currentLocale.languageCode == 'ar';
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final navItems = [
       _NavItemData(
@@ -434,108 +677,119 @@ class ScaffoldWithNavBar extends ConsumerWidget {
         activeIcon: Icons.home_rounded,
       ),
       _NavItemData(
-        label: isAr ? 'اكتشف' : 'Discover',
+        label: isAr ? 'استكشف' : 'Discover',
         icon: Icons.explore_outlined,
-        activeIcon: Icons.explore,
+        activeIcon: Icons.explore_rounded,
       ),
       _NavItemData(
-        label: isAr ? 'الحجوزات' : 'Bookings',
-        icon: Icons.event_available_outlined,
-        activeIcon: Icons.event_available,
+        label: isAr ? 'طلباتي' : 'My Bookings',
+        icon: Icons.map_outlined,
+        activeIcon: Icons.map_rounded,
       ),
       _NavItemData(
-        label: isAr ? 'المفضلات' : 'Favorites',
-        icon: Icons.favorite_border,
-        activeIcon: Icons.favorite,
+        label: isAr ? 'المفضلة' : 'Favorites',
+        icon: Icons.favorite_outline_rounded,
+        activeIcon: Icons.favorite_rounded,
       ),
       _NavItemData(
         label: isAr ? 'حسابي' : 'Account',
-        icon: Icons.person_outline,
-        activeIcon: Icons.person,
+        icon: Icons.person_outline_rounded,
+        activeIcon: Icons.person_rounded,
       ),
     ];
 
+    final navBg = isDark ? const Color(0xFF0E0B12) : Colors.white;
+    final navBorder =
+        isDark ? const Color(0xFF231A2E) : const Color(0xFFEBE3F0);
+    final inactiveColor =
+        isDark ? const Color(0xFF786D85) : const Color(0xFF8E839B);
+
     return Scaffold(
       extendBody: true,
-      body: child,
-      bottomNavigationBar: SafeArea(
-        child: Container(
-          height: 70,
-          margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0C1926).withOpacity(0.96),
-            borderRadius: BorderRadius.circular(38),
-            border: Border.all(color: const Color(0xFF1E3246), width: 1.2),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.45),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: List.generate(navItems.length, (index) {
-              final item = navItems[index];
-              final isSelected = currentIndex == index;
+      body: UpgradeAlert(
+        navigatorKey: rootNavigatorKey,
+        dialogStyle: UpgradeDialogStyle.cupertino,
+        upgrader: appUpgrader,
+        showIgnore: false,
+        showLater: false,
+        barrierDismissible: false,
+        child: child,
+      ),
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: navBg,
+          border: Border(top: BorderSide(color: navBorder, width: 1.0)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.05),
+              blurRadius: 16,
+              offset: const Offset(0, -4),
+            ),
+          ],
+        ),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 62,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: List.generate(navItems.length, (index) {
+                final item = navItems[index];
+                final isSelected = currentIndex == index;
 
-              return GestureDetector(
-                onTap: () => _onItemTapped(index, context),
-                behavior: HitTestBehavior.opaque,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (isSelected)
+                return Expanded(
+                  child: GestureDetector(
+                    onTap: () => _onItemTapped(index, context),
+                    behavior: HitTestBehavior.opaque,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        // Top Active Gold Line Indicator (matching Figma)
                         Container(
-                          width: 36,
-                          height: 36,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFF5A623),
-                            shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(
-                                color: Color(0x66F5A623),
-                                blurRadius: 10,
-                                offset: Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: Icon(
-                            item.activeIcon,
-                            color: const Color(0xFF0C1926),
-                            size: 20,
-                          ),
-                        )
-                      else
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4, bottom: 2),
-                          child: Icon(
-                            item.icon,
-                            color: const Color(0xFF8A9BB0),
-                            size: 21,
+                          width: 24,
+                          height: 3,
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? const Color(0xFFF5A623)
+                                : Colors.transparent,
+                            borderRadius: const BorderRadius.vertical(
+                              bottom: Radius.circular(3),
+                            ),
                           ),
                         ),
-                      const SizedBox(height: 2),
-                      Text(
-                        item.label,
-                        style: TextStyle(
-                          color: isSelected ? const Color(0xFFF5A623) : const Color(0xFF8A9BB0),
-                          fontSize: 10,
-                          height: 1.1,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                        const Spacer(),
+
+                        // Icon
+                        Icon(
+                          isSelected ? item.activeIcon : item.icon,
+                          color: isSelected
+                              ? const Color(0xFFF5A623)
+                              : inactiveColor,
+                          size: 22,
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 3),
+
+                        // Label in Cairo font
+                        Text(
+                          item.label,
+                          style: TextStyle(
+                            fontFamily: 'Cairo',
+                            color: isSelected
+                                ? const Color(0xFFF5A623)
+                                : inactiveColor,
+                            fontSize: 11,
+                            height: 1.1,
+                            fontWeight:
+                                isSelected ? FontWeight.bold : FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                      ],
+                    ),
                   ),
-                ),
-              );
-            }),
+                );
+              }),
+            ),
           ),
         ),
       ),
